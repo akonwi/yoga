@@ -51,13 +51,8 @@ measure.ard       leaf measurement and measure modes
 basis.ard, flex.ard, redistribute.ard, children.ard, position.ard,
 absolute.ard, length.ard, numeric.ard
                   translated phases of Yoga's CalculateLayout.cpp
-test/             unit tests (`ard test`) and the numeric reference program
+test/             unit tests (`ard test`)
 ```
-
-`test/numeric_reference.ard` and `test/numeric_reference.cpp` print the same
-numeric cases from this port and from native Yoga, for comparing the two
-bit for bit. The driver that built and compared them lives in Cooper's
-`test/compare_layout.py` and is not yet ported here.
 
 ## License
 
