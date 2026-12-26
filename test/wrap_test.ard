@@ -1,0 +1,181 @@
+use yoga
+use yoga/style
+use yoga/visitor
+
+fn item(style_value: style::Style) &mut yoga::Node {
+  let node = yoga::new()
+  node.apply(style_value, 0.0)
+  node
+}
+
+// A wrapping row 300 wide: a growing item with a 200 basis and two fixed
+// 60s. 200 + 60 + 60 overflows, so the last item starts a second line and
+// the first line's growing item takes what the first 60 leaves.
+fn wrapping(grow: Float64) &mut yoga::Node {
+  let root = yoga::new()
+  root.apply(
+    style::new(
+      flex_direction: style::FlexDirection::row,
+      flex_wrap: style::FlexWrap::wrap,
+      width: style::points(300.0),
+    ),
+    0.0,
+  )
+  root.insert(
+    item(
+      style::new(flex_grow: grow, flex_basis: style::points(200.0), height: style::points(10.0)),
+    ),
+    0,
+  )
+  root.insert(item(style::new(width: style::points(60.0), height: style::points(10.0))), 1)
+  root.insert(item(style::new(width: style::points(60.0), height: style::points(10.0))), 2)
+  root
+}
+
+fn placed(root: &mut yoga::Node) Str {
+  mut text = ""
+  for child in root.children {
+    text = "{text} ({child.local.x}, {child.local.y}, {child.local.width})"
+  }
+  text
+}
+
+fn check(root: &mut yoga::Node, first_width: Float64) Void!Str {
+  let _ = visitor::calculate(root, 300.0, 100.0, 1.0)
+  let first = root.children.at(0).expect("first")
+  let last = root.children.at(2).expect("last")
+  match first.local.width == first_width and last.local.x == 0.0 and last.local.y > 0.0 {
+    true => Result::ok(()),
+    false => Result::err("placed{placed(root)}"),
+  }
+}
+
+test fn a_row_wraps_by_flex_basis() Void!Str {
+  check(wrapping(0.0), 200.0)
+}
+
+test fn a_growing_item_does_not_stop_a_row_from_wrapping() Void!Str {
+  check(wrapping(1.0), 240.0)
+}
+
+// The same row stretched across a column, as a toolbar in a page, with no
+// width of its own.
+fn in_column(grow: Float64, gap: Float64) &mut yoga::Node {
+  let page = yoga::new()
+  page.apply(style::new(width: style::points(300.0), height: style::points(100.0)), 0.0)
+  let row = wrapping(grow)
+  row.apply(
+    style::new(
+      flex_direction: style::FlexDirection::row,
+      flex_wrap: style::FlexWrap::wrap,
+      gap: style::points(gap),
+    ),
+    0.0,
+  )
+  page.insert(row, 0)
+  page
+}
+
+fn check_nested(page: &mut yoga::Node, first_width: Float64) Void!Str {
+  let _ = visitor::calculate(page, 300.0, 100.0, 1.0)
+  let row = page.children.at(0).expect("row")
+  let first = row.children.at(0).expect("first")
+  let last = row.children.at(2).expect("last")
+  match first.local.width == first_width and last.local.x == 0.0 and last.local.y > 0.0 {
+    true => Result::ok(()),
+    false => Result::err("row {row.local.width}x{row.local.height}, placed{placed(row)}"),
+  }
+}
+
+test fn a_stretched_row_wraps() Void!Str {
+  check_nested(in_column(0.0, 0.0), 200.0)
+}
+
+test fn a_stretched_row_with_a_growing_item_wraps() Void!Str {
+  check_nested(in_column(1.0, 0.0), 240.0)
+}
+
+test fn a_stretched_row_with_a_gap_and_a_growing_item_wraps() Void!Str {
+  check_nested(in_column(1.0, 8.0), 232.0)
+}
+
+// A button: padding around a leaf that measures as `width` × 18 at any
+// offer, and never shrinks.
+fn button(width: Float64) &mut yoga::Node {
+  let box = yoga::new()
+  box.apply(
+    style::new(
+      flex_shrink: 0.0,
+      justify_content: style::Justify::center,
+      align_items: style::Align::center,
+      padding: style::Edges{
+        top: style::points(7.0),
+        left: style::points(14.0),
+        bottom: style::points(7.0),
+        right: style::points(14.0),
+      },
+    ),
+    0.0,
+  )
+  let label = yoga::new()
+  label.apply(style::new(), 0.0)
+  label.set_measure(fn(_: yoga::MeasureInput) yoga::MeasureSize {
+    yoga::MeasureSize{width: Float32::fit(width), height: 18.0}
+  })
+  box.insert(label, 0)
+  box
+}
+
+// A toolbar like the controls demo's on a phone: a growing field with a 200
+// basis and three buttons, in a padded page 393 wide.
+fn toolbar(grow: Float64) &mut yoga::Node {
+  let page = yoga::new()
+  page.apply(
+    style::new(
+      flex_grow: 1.0,
+      padding: style::edges(style::points(20.0)),
+      gap: style::points(12.0),
+    ),
+    0.0,
+  )
+  let bar = yoga::new()
+  bar.apply(
+    style::new(
+      flex_direction: style::FlexDirection::row,
+      flex_wrap: style::FlexWrap::wrap,
+      align_items: style::Align::center,
+      gap: style::points(8.0),
+    ),
+    0.0,
+  )
+  bar.insert(
+    item(
+      style::new(flex_grow: grow, flex_basis: style::points(200.0), height: style::points(30.0)),
+    ),
+    0,
+  )
+  bar.insert(button(32.0), 1)
+  bar.insert(button(47.0), 2)
+  bar.insert(button(55.0), 3)
+  page.insert(bar, 0)
+  page
+}
+
+fn check_toolbar(page: &mut yoga::Node) Void!Str {
+  let _ = visitor::calculate(page, 393.0, 600.0, 1.0)
+  let bar = page.children.at(0).expect("bar")
+  let first = bar.children.at(0).expect("field")
+  let last = bar.children.at(3).expect("last")
+  match first.local.width >= 200.0 and last.local.y > first.local.y {
+    true => Result::ok(()),
+    false => Result::err("bar {bar.local.width}, placed{placed(bar)}"),
+  }
+}
+
+test fn a_toolbar_wraps() Void!Str {
+  check_toolbar(toolbar(0.0))
+}
+
+test fn a_toolbar_with_a_growing_field_wraps() Void!Str {
+  check_toolbar(toolbar(1.0))
+}

@@ -143,8 +143,14 @@ fn prepare(
     false => height_mode,
   }
 
+  // Yoga's single-flex-child shortcut gives that child a zero basis instead
+  // of measuring it. On one line the result is the same, but a wrapping
+  // container breaks lines by basis, so with the shortcut a growing child
+  // never pushes its siblings onto a new line. CSS breaks by the real
+  // basis; so does this port, by skipping the shortcut when lines wrap.
+  let wraps = parent.value.flex_wrap != style::FlexWrap::no_wrap
   mut single = Maybe::new<&mut yoga::Node>()
-  if main_mode == cache::SizingMode::stretch_fit {
+  if main_mode == cache::SizingMode::stretch_fit and not wraps {
     mut valid = true
     for child in flattened {
       // Yoga's prepass includes hidden flexible children; the traversal below
