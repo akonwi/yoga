@@ -1,0 +1,326 @@
+// Layout style: the flexbox properties a node is laid out with. Lengths are in
+// points, an abstract unit each host gives meaning to (Cooper: terminal cells;
+// Nanotech: display points). Paint (colors, border appearance, stacking) is
+// not layout and lives with each host.
+use go:math
+
+enum Align {
+  auto,
+  stretch,
+  baseline,
+  start,
+  end,
+  center,
+  space_between,
+  space_around,
+  space_evenly,
+}
+
+enum Display {
+  flex,
+  contents,
+  none,
+}
+
+enum FlexDirection {
+  column,
+  column_reverse,
+  row,
+  row_reverse,
+}
+
+enum FlexWrap {
+  no_wrap,
+  wrap,
+  wrap_reverse,
+}
+
+enum Justify {
+  start,
+  end,
+  center,
+  space_between,
+  space_around,
+  space_evenly,
+}
+
+enum LengthKind {
+  undefined,
+  auto,
+  points,
+  percent,
+  max_content,
+  fit_content,
+  stretch,
+}
+
+enum Overflow {
+  visible,
+  hidden,
+  scroll,
+}
+
+enum Position {
+  static,
+  relative,
+  absolute,
+}
+
+struct Length {
+  kind: LengthKind,
+  value: Float32,
+}
+
+private fn finite(value: Float32) Bool {
+  let infinity = Float32::fit(math::Inf(1))
+  value == value and value != infinity and value != 0.0 - infinity
+}
+
+private fn scalar(kind: LengthKind) Length {
+  Length{kind, value: 0.0}
+}
+
+fn undefined() Length {
+  scalar(LengthKind::undefined)
+}
+
+fn auto() Length {
+  scalar(LengthKind::auto)
+}
+
+fn points(value: Float64) Length {
+  if math::IsNaN(value) or math::IsInf(value, 0) or value < 0.0 {
+    panic("layout lengths must be finite and non-negative")
+  }
+  Length{kind: LengthKind::points, value: Float32::fit(value)}
+}
+
+fn percent(value: Float64) Length {
+  if math::IsNaN(value) or math::IsInf(value, 0) or value < 0.0 or value > 100.0 {
+    panic("layout percentages must be between 0 and 100")
+  }
+  Length{kind: LengthKind::percent, value: Float32::fit(value)}
+}
+
+fn max_content() Length {
+  scalar(LengthKind::max_content)
+}
+
+fn fit_content() Length {
+  scalar(LengthKind::fit_content)
+}
+
+fn stretch() Length {
+  scalar(LengthKind::stretch)
+}
+
+struct Edges {
+  top: Length,
+  right: Length,
+  bottom: Length,
+  left: Length,
+}
+
+fn edges(all: Length?) Edges {
+  let value = all.or(undefined())
+  Edges{
+    top: value,
+    right: value,
+    bottom: value,
+    left: value,
+  }
+}
+
+struct Style {
+  display: Display,
+  position: Position,
+  overflow: Overflow,
+  flex_direction: FlexDirection,
+  flex_wrap: FlexWrap,
+  flex_basis: Length,
+  flex_grow: Float32,
+  flex_shrink: Float32,
+  align_items: Align,
+  align_self: Align,
+  align_content: Align,
+  justify_content: Justify,
+  width: Length,
+  height: Length,
+  min_width: Length,
+  min_height: Length,
+  max_width: Length,
+  max_height: Length,
+  top: Length,
+  right: Length,
+  bottom: Length,
+  left: Length,
+  padding: Edges,
+  margin: Edges,
+  gap: Length,
+}
+
+private fn validate_scalar(length: Length, name: Str) {
+  if length.value != 0.0 {
+    panic("{name} does not accept a numeric value")
+  }
+}
+
+private fn validate_numeric(length: Length, name: Str) {
+  if (not finite(length.value)) or length.value < 0.0 {
+    panic("{name} must be finite and non-negative")
+  }
+  if length.kind == LengthKind::percent and length.value > 100.0 {
+    panic("{name} percentages must be between 0 and 100")
+  }
+}
+
+private fn validate_dimension(length: Length, name: Str) {
+  match length.kind {
+    LengthKind::undefined => validate_scalar(length, name),
+    LengthKind::auto => validate_scalar(length, name),
+    LengthKind::points => validate_numeric(length, name),
+    LengthKind::percent => validate_numeric(length, name),
+    LengthKind::max_content => validate_scalar(length, name),
+    LengthKind::fit_content => validate_scalar(length, name),
+    LengthKind::stretch => validate_scalar(length, name),
+  }
+}
+
+private fn validate_constraint(length: Length, name: Str) {
+  if length.kind == LengthKind::auto {
+    panic("{name} does not accept auto")
+  }
+  validate_dimension(length, name)
+}
+
+private fn validate_spacing(length: Length, name: Str, allow_auto: Bool) {
+  match length.kind {
+    LengthKind::undefined => validate_scalar(length, name),
+    LengthKind::auto => {
+      if allow_auto {
+        validate_scalar(length, name)
+      } else {
+        panic("{name} does not accept auto")
+      }
+    },
+    LengthKind::points => validate_numeric(length, name),
+    LengthKind::percent => validate_numeric(length, name),
+    _ => panic("{name} accepts only points or percentages"),
+  }
+}
+
+private fn validate_edges(value: Edges, name: Str, allow_auto: Bool) {
+  validate_spacing(value.top, "{name}.top", allow_auto)
+  validate_spacing(value.right, "{name}.right", allow_auto)
+  validate_spacing(value.bottom, "{name}.bottom", allow_auto)
+  validate_spacing(value.left, "{name}.left", allow_auto)
+}
+
+// Checks every length and flex factor. Called by `new`; hosts that build a
+// Style literal call it before applying the style.
+fn validate_values(value: Style) {
+  validate_dimension(value.width, "width")
+  validate_dimension(value.height, "height")
+  validate_constraint(value.min_width, "min_width")
+  validate_constraint(value.min_height, "min_height")
+  validate_constraint(value.max_width, "max_width")
+  validate_constraint(value.max_height, "max_height")
+  validate_dimension(value.flex_basis, "flex_basis")
+  validate_spacing(value.top, "top", true)
+  validate_spacing(value.right, "right", true)
+  validate_spacing(value.bottom, "bottom", true)
+  validate_spacing(value.left, "left", true)
+  validate_edges(value.padding, "padding", false)
+  validate_edges(value.margin, "margin", true)
+  validate_spacing(value.gap, "gap", false)
+  if (not finite(value.flex_grow)) or value.flex_grow < 0.0 {
+    panic("flex_grow must be finite and non-negative")
+  }
+  if (not finite(value.flex_shrink)) or value.flex_shrink < 0.0 {
+    panic("flex_shrink must be finite and non-negative")
+  }
+}
+
+// Everything validate_values checks, plus alignment values that are valid
+// only on some properties.
+fn validate(value: Style) {
+  validate_values(value)
+  match value.align_items {
+    Align::start => (),
+    Align::end => (),
+    Align::center => (),
+    Align::stretch => (),
+    Align::baseline => (),
+    _ => panic("align_items accepts start, end, center, stretch, or baseline"),
+  }
+  match value.align_self {
+    Align::auto => (),
+    Align::start => (),
+    Align::end => (),
+    Align::center => (),
+    Align::stretch => (),
+    Align::baseline => (),
+    _ => panic("align_self does not accept line distribution values"),
+  }
+  if value.align_content == Align::auto or value.align_content == Align::baseline {
+    panic("align_content does not accept auto or baseline")
+  }
+}
+
+fn new(
+  display: Display?,
+  position: Position?,
+  overflow: Overflow?,
+  flex_direction: FlexDirection?,
+  flex_wrap: FlexWrap?,
+  flex_basis: Length?,
+  flex_grow: Float64?,
+  flex_shrink: Float64?,
+  align_items: Align?,
+  align_self: Align?,
+  align_content: Align?,
+  justify_content: Justify?,
+  width: Length?,
+  height: Length?,
+  min_width: Length?,
+  min_height: Length?,
+  max_width: Length?,
+  max_height: Length?,
+  top: Length?,
+  right: Length?,
+  bottom: Length?,
+  left: Length?,
+  padding: Edges?,
+  margin: Edges?,
+  gap: Length?,
+) Style {
+  let value = Style{
+    display: display.or(Display::flex),
+    position: position.or(Position::relative),
+    overflow: overflow.or(Overflow::visible),
+    flex_direction: flex_direction.or(FlexDirection::column),
+    flex_wrap: flex_wrap.or(FlexWrap::no_wrap),
+    flex_basis: flex_basis.or(auto()),
+    flex_grow: Float32::fit(flex_grow.or(0.0)),
+    flex_shrink: Float32::fit(flex_shrink.or(1.0)),
+    align_items: align_items.or(Align::stretch),
+    align_self: align_self.or(Align::auto),
+    align_content: align_content.or(Align::stretch),
+    justify_content: justify_content.or(Justify::start),
+    width: width.or(undefined()),
+    height: height.or(undefined()),
+    min_width: min_width.or(undefined()),
+    min_height: min_height.or(undefined()),
+    max_width: max_width.or(undefined()),
+    max_height: max_height.or(undefined()),
+    top: top.or(undefined()),
+    right: right.or(undefined()),
+    bottom: bottom.or(undefined()),
+    left: left.or(undefined()),
+    padding: padding.or(edges()),
+    margin: margin.or(edges()),
+    gap: gap.or(undefined()),
+  }
+  validate_values(value)
+  value
+}

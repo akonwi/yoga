@@ -1,0 +1,3 @@
+name = "yoga"
+ard = ">= 0.50.0"
+target = "go"

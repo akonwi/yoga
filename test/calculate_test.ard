@@ -1,0 +1,142 @@
+use yoga
+use yoga/style
+use yoga/visitor
+
+// A row of `count` equal flex-grow children in `width` points.
+fn row(width: Float64, count: Int) &mut yoga::Node {
+  let root = yoga::new()
+  root.apply(
+    style::new(
+      flex_direction: style::FlexDirection::row,
+      width: style::points(width),
+      height: style::points(4.0),
+    ),
+    0.0,
+  )
+  for index in 0..count - 1 {
+    let child = yoga::new()
+    child.apply(style::new(flex_grow: 1.0), 0.0)
+    root.insert(child, index)
+  }
+  root
+}
+
+fn edges(root: &mut yoga::Node) [Float64] {
+  let result: &mut [Float64] = &mut []
+  for child in root.children {
+    result.push(child.local.x)
+  }
+  result.*
+}
+
+fn widths(root: &mut yoga::Node) [Float64] {
+  let result: &mut [Float64] = &mut []
+  for child in root.children {
+    result.push(child.local.width)
+  }
+  result.*
+}
+
+fn show(values: [Float64]) Str {
+  mut text = ""
+  for value in values {
+    text = "{text} {value}"
+  }
+  text
+}
+
+fn same(actual: [Float64], expected: [Float64]) Bool {
+  mut equal = actual.size() == expected.size()
+  for value, index in actual {
+    equal = equal and value == expected.at(index).or(-1.0)
+  }
+  equal
+}
+
+// ADR 0020: 31 points in three equal shares round each absolute edge once,
+// so ideal edges 0, 10⅓, 20⅔, 31 become 0, 10, 21, 31.
+test fn whole_point_grid_rounds_shared_edges_once() Void!Str {
+  let root = row(31.0, 3)
+  let _ = visitor::calculate(root, 31.0, 4.0, 1.0)
+  if not same(edges(root), [0.0, 10.0, 21.0]) {
+    Result::err("edges {show(edges(root))}")
+  } else if not same(widths(root), [10.0, 11.0, 10.0]) {
+    Result::err("widths {show(widths(root))}")
+  } else {
+    Result::ok(())
+  }
+}
+
+// At scale 2 the grid is half a point: 10⅓ snaps to 10.5 and 20⅔ to 20.5.
+test fn half_point_grid_snaps_to_device_pixels() Void!Str {
+  let root = row(31.0, 3)
+  let _ = visitor::calculate(root, 31.0, 4.0, 2.0)
+  if not same(edges(root), [0.0, 10.5, 20.5]) {
+    Result::err("edges {show(edges(root))}")
+  } else if not same(widths(root), [10.5, 10.0, 10.5]) {
+    Result::err("widths {show(widths(root))}")
+  } else {
+    Result::ok(())
+  }
+}
+
+// Exact half ties round toward positive infinity: 5 points in two shares
+// gives edges 0, 2.5 → 3, 5.
+test fn half_ties_round_up() Void!Str {
+  let root = row(5.0, 2)
+  let _ = visitor::calculate(root, 5.0, 4.0, 1.0)
+  match same(widths(root), [3.0, 2.0]) {
+    true => Result::ok(()),
+    false => Result::err("widths {show(widths(root))}"),
+  }
+}
+
+test fn snap_matches_the_rounding_rule() Void!Str {
+  let cases = [[-1.5, -1.0], [-0.5, 0.0], [0.5, 1.0], [1.5, 2.0], [0.4, 0.0], [0.8, 1.0]]
+  mut failure = ""
+  for case in cases {
+    let value = case.at(0).or(0.0)
+    let expected = case.at(1).or(0.0)
+    if yoga::snap(value, 1.0) != expected {
+      failure = "snap({value}) = {yoga::snap(value, 1.0)}, expected {expected}"
+    }
+  }
+  if yoga::snap(0.3, 3.0) != 1.0 / 3.0 {
+    failure = "snap(0.3, 3) = {yoga::snap(0.3, 3.0)}"
+  }
+  match failure == "" {
+    true => Result::ok(()),
+    false => Result::err(failure),
+  }
+}
+
+// Changing only the scale is a new transaction: geometry is recalculated.
+test fn a_new_scale_recalculates() Void!Str {
+  let root = row(31.0, 3)
+  let first = visitor::calculate(root, 31.0, 4.0, 1.0)
+  let unchanged = visitor::calculate(root, 31.0, 4.0, 1.0)
+  let rescaled = visitor::calculate(root, 31.0, 4.0, 2.0)
+  match first and (not unchanged) and rescaled {
+    true => Result::ok(()),
+    false => Result::err("first {first}, unchanged {unchanged}, rescaled {rescaled}"),
+  }
+}
+
+// Padding and border inset the content box, in points.
+test fn content_box_excludes_padding_and_border() Void!Str {
+  let root = yoga::new()
+  root.apply(
+    style::new(
+      width: style::points(20.0),
+      height: style::points(10.0),
+      padding: style::edges(style::points(2.0)),
+    ),
+    1.5,
+  )
+  let _ = visitor::calculate(root, 20.0, 10.0, 2.0)
+  let content = root.content
+  match content.x == 3.5 and content.y == 3.5 and content.width == 13.0 and content.height == 3.0 {
+    true => Result::ok(()),
+    false => Result::err("content {content.x},{content.y} {content.width}x{content.height}"),
+  }
+}
